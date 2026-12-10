@@ -107,3 +107,74 @@ def validate_stock_data(data: pd.DataFrame) -> bool:
         return False
 
     return True
+
+
+def save_cleaned_stock_data(
+    data: pd.DataFrame,
+    output_path: str | Path,
+) -> Path:
+    """Save cleaned stock data as a Parquet file."""
+    output_path = Path(output_path)
+
+    # Create the destination directory if it does not already exist.
+    output_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    # Exclude the temporary DataFrame index from the saved file.
+    data.to_parquet(
+        output_path,
+        index=False,
+    )
+
+    return output_path
+
+
+def process_all_stocks(
+    raw_directory: str | Path,
+    processed_directory: str | Path,
+) -> pd.DataFrame:
+    """Clean, validate, and save every stock file in a directory."""
+    raw_directory = Path(raw_directory)
+    processed_directory = Path(processed_directory)
+    summary_rows = []
+
+    for raw_path in sorted(raw_directory.glob("*.parquet")):
+        symbol = raw_path.stem
+        output_path = processed_directory / raw_path.name
+
+        try:
+            raw_data = load_stock_data(raw_path)
+            cleaned_data = clean_stock_data(raw_data)
+            validation_passed = validate_stock_data(cleaned_data)
+
+            if validation_passed:
+                save_cleaned_stock_data(cleaned_data, output_path)
+
+            summary_rows.append(
+                {
+                    "symbol": symbol,
+                    "raw_rows": len(raw_data),
+                    "cleaned_rows": len(cleaned_data),
+                    "rows_removed": len(raw_data) - len(cleaned_data),
+                    "validation_passed": validation_passed,
+                    "status": "success" if validation_passed else "failed",
+                    "output_path": str(output_path),
+                }
+            )
+
+        except Exception as error:
+            summary_rows.append(
+                {
+                    "symbol": symbol,
+                    "raw_rows": None,
+                    "cleaned_rows": None,
+                    "rows_removed": None,
+                    "validation_passed": False,
+                    "status": f"error: {error}",
+                    "output_path": str(output_path),
+                }
+            )
+
+    return pd.DataFrame(summary_rows)
